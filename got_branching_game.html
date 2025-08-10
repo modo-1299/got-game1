@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Game of Houses — Interactive Story</title>
+<style>
+  :root{
+    --bg:#071024; --panel:#0e1726; --muted:#9fb0d6; --accent:#c59b36; --danger:#d34a3a; --good:#27ae60;
+    font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(180deg,#021028,#071324);color:#e8f3ff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .app{width:920px;max-width:100%;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(0,0,0,0.05));padding:18px;border-radius:12px;border:1px solid rgba(255,255,255,0.04)}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  h1{margin:0;font-size:20px}
+  .subtitle{color:var(--muted);font-size:13px}
+  .layout{display:grid;grid-template-columns:320px 1fr;gap:16px}
+  .card{background:var(--panel);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.03)}
+  .chars{display:flex;flex-direction:column;gap:10px}
+  .char{display:flex;gap:10px;align-items:center;padding:8px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+  .char:hover{transform:translateY(-3px);transition:transform .12s}
+  .char.selected{outline:2px solid rgba(255,255,255,0.04);background:linear-gradient(90deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01))}
+  .sigil{width:64px;height:64px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:28px}
+  .meta{flex:1}
+  .small{font-size:13px;color:var(--muted)}
+  .start-btn{display:inline-block;margin-top:10px;padding:10px 14px;border-radius:8px;background:var(--accent);color:#071028;font-weight:700;border:none;cursor:pointer}
+  .scene-title{font-weight:700;margin-bottom:6px}
+  .text{line-height:1.5;margin-bottom:12px}
+  .choices{display:flex;flex-direction:column;gap:8px}
+  .choice{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);cursor:pointer;text-align:left}
+  .status{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .pill{background:rgba(255,255,255,0.02);padding:6px 8px;border-radius:999px;font-size:13px}
+  .controls{display:flex;gap:8px;margin-top:12px;align-items:center}
+  .link{background:transparent;border:1px solid rgba(255,255,255,0.04);padding:8px;border-radius:8px;color:var(--muted);cursor:pointer}
+  .log{height:160px;overflow:auto;background:rgba(0,0,0,0.25);padding:10px;border-radius:8px;font-size:13px;color:var(--muted)}
+  footer{margin-top:10px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between}
+  @media (max-width:880px){ .layout{grid-template-columns:1fr} .sigil{width:54px;height:54px;font-size:22px} }
+</style>
+</head>
+<body>
+<div class="app" role="application" aria-label="Game of Houses interactive story">
+  <header>
+    <div>
+      <h1>Game of Houses — Interactive Story</h1>
+      <div class="subtitle">Choose a character, make choices, and shape your story. Save/load in the browser.</div>
+    </div>
+    <div class="small">Quick demo — branching paths & multiple endings</div>
+  </header>
+
+  <main class="layout">
+    <aside class="card" id="left">
+      <h3 style="margin:0 0 8px 0">Choose Your Character</h3>
+      <div class="chars" id="charList"></div>
+      <button id="startBtn" class="start-btn" disabled>Start Game</button>
+
+      <div style="margin-top:12px" class="small">Saved slot: <span id="saveName">No save</span></div>
+      <div class="controls">
+        <button class="link" id="saveBtn">Save</button>
+        <button class="link" id="loadBtn">Load</button>
+        <button class="link" id="resetBtn">Reset Save</button>
+      </div>
+    </aside>
+
+    <section class="card" id="mainPanel">
+      <div id="intro">
+        <div class="scene-title">Prologue</div>
+        <div class="text">In a world ruled by houses, a single decision can change the fate of kingdoms. Pick a character on the left to begin your tale.</div>
+      </div>
+
+      <div id="game" style="display:none">
+        <div class="scene-title" id="sceneTitle"></div>
+        <div class="text" id="sceneText"></div>
+        <div class="choices" id="choices"></div>
+
+        <div class="status" id="statusBar"></div>
+
+        <div style="margin-top:10px" class="controls">
+          <button class="link" id="backBtn">Back to Menu</button>
+          <button class="link" id="restartBtn">Restart Story</button>
+        </div>
+
+        <div style="margin-top:12px">
+          <div class="small">Event log</div>
+          <div class="log" id="log"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div>Made for you — short playable demo.</div>
+    <div>© Game of Houses</div>
+  </footer>
+</div>
+
+<script>
+// Branching narrative engine
+const CHARACTERS = [
+  { id:'stark_knight', name:'Eddard of the North', sigil:'🐺', role:'Knight of the North', intro:'A loyal knight who values honor. Strong in leadership and defense.' },
+  { id:'lannister_spy', name:'Myra of Gold', sigil:'🦁', role:'Lannister Spy', intro:'A cunning spy who knows secrets. Good at persuasion and stealth.' },
+  { id:'targaryen_exile', name:'Dareen the Exile', sigil:'🐉', role:'Targaryen Exile', intro:'A firebrand with a claim. Passionate and prone to bold actions.' }
+];
+
+// Scenes: each scene has id, title, text, choices -> array of {text, next, effects, requirement}
+// effects: {var: delta or set} support: set/modify relationships, reputation, alive flags.
+// For brevity create a small but meaningful graph.
+const SCENES = {
+  start: {
+    id:'start', title:'The Crossroads', text: (state)=>`${state.player.name}, you stand at a crossroads near your home. A messenger arrives with a sealed letter that bears a royal sigil.`,
+    choices: [
+      { text: 'Open the letter immediately.', next: 'open_letter', effects: {curiosity: 1} },
+      { text: 'Deliver the letter to your lord first.', next: 'deliver_lord', effects: {loyalty: 1} },
+      { text: 'Ignore it and ride away to hunt.', next: 'ignore_letter', effects: {reckless:1} }
+    ]
+  },
+
+  open_letter: {
+    id:'open_letter', title:'A Dangerous Secret', text: (state)=>`The letter is from the Hand — it requests discreet aid. The seal suggests urgency. You can comply or refuse.`,
+    choices: [
+      { text: 'Agree to help the Hand quietly.', next:'help_hand', effects:{reputation:1, loyalty:0} },
+      { text: 'Refuse — too risky.', next:'refuse_hand', effects:{reputation:-1} },
+      { text: 'Take it, keep it secret, and use it for leverage.', next:'leverage', effects:{cunning:1} }
+    ]
+  },
+
+  deliver_lord: {
+    id:'deliver_lord', title:'Duty to Your Lord', text: (state)=>`You deliver the letter to your lord. He reads it, looks thoughtful, and asks you for counsel.`,
+    choices: [
+      { text: 'Offer honest counsel.', next:'honest_counsel', effects:{loyalty:1,reputation:1} },
+      { text: 'Flatter him to gain favor.', next:'flatter', effects:{reputation:1, cunning:1} },
+      { text: 'Keep the fact you saw it hidden (spy move).', next:'secret_keeper', effects:{cunning:1, loyalty:-1} }
+    ]
+  },
+
+  ignore_letter: {
+    id:'ignore_letter', title:'The Hunt', text: (state)=>`You ride off to hunt. On your way you encounter a caravan ambushed by raiders. What do you do?`,
+    choices: [
+      { text:'Charge the raiders and save the caravan.', next:'save_caravan', effects:{honor:1,reputation:1} },
+      { text:'Sneak past and avoid trouble.', next:'sneak_past', effects:{cunning:1} },
+      { text:'Join the raiders and loot.', next:'join_raiders', effects:{reputation:-2, reckless:1} }
+    ]
+  },
+
+  help_hand: {
+    id:'help_hand', title:'Secret Alliance', text:(state)=>`You meet the Hand's agent at dusk. He offers coin for a small favor: plant false evidence against a rival.`,
+    choices:[
+      { text:'Plant the evidence.', next:'plant', effects:{cunning:1,reputation:-1} },
+      { text:'Refuse and warn the rival.', next:'warn', effects:{honor:1} },
+      { text:'Blackmail the Hand instead.', next:'blackmail', effects:{cunning:2} }
+    ]
+  },
+
+  refuse_hand: {
+    id:'refuse_hand', title:'Refusal', text:(state)=>`Your refusal reaches the Hand. He marks you as unreliable. A quiet threat is made.`,
+    choices:[
+      { text:'Apologize and ask for forgiveness.', next:'apologize', effects:{loyalty:0,reputation:0} },
+      { text:'Stand by your choice; ride out.', next:'ride_out', effects:{honor:1} }
+    ]
+  },
+
+  leverage: {
+    id:'leverage', title:'Power Play', text:(state)=>`You keep the letter. Word of the letter would sway lords. You can sell it, reveal it, or burn it.`,
+    choices:[
+      { text:'Sell to the highest bidder.', next:'sell', effects:{wealth:2,reputation:-1} },
+      { text:'Reveal the letter to expose the Hand.', next:'reveal', effects:{reputation:1} },
+      { text:'Burn it to protect yourself.', next:'burn', effects:{honor:1} }
+    ]
+  },
+
+  // additional scenes...
+  honest_counsel: {
+    id:'honest_counsel', title:'Honest Words', text:(state)=>`Your counsel proves wise. Your lord rewards your honesty and promotes you slightly.`,
+    choices:[ { text:'Continue on your duty.', next:'after_promotion', effects:{reputation:1} } ]
+  },
+
+  flatter: { id:'flatter', title:'Sweet Words', text:(s)=>`Flattery lands you a small reward but some whisper behind your back. Choose your next step.`, choices:[ {text:'Keep climbing the ladder.', next:'ambition', effects:{cunning:1} } ] },
+  secret_keeper: { id:'secret_keeper', title:'Hidden', text:(s)=>`You hide facts. It feels dangerous. Night raids increase near the keep.`, choices:[ {text:'Investigate at night.', next:'investigate', effects:{cunning:1} } ] },
+
+  save_caravan: { id:'save_caravan', title:'Hero', text:(s)=>`You save civilians and gain gratitude. A local lord hears of you.`, choices:[ {text:'Return home.', next:'after_hero', effects:{reputation:1} } ] },
+  sneak_past: { id:'sneak_past', title:'Coward or Cunning?', text:(s)=>`You avoid bloodshed and survive. A suspicious witness saw you.`, choices:[ {text:'Confront the witness.', next:'confront', effects:{honor:-1} } ] },
+  join_raiders: { id:'join_raiders', title:'Outlaw', text:(s)=>`You become outlawed. The law hunts you.', choices:[ {text:'Go into exile.', next:'exile', effects:{reckless:1} } ] },
+
+  plant: { id:'plant', title:'A Lie Planted', text:(s)=>`The evidence shifts power. Later, your conscience nags.`, choices:[ {text:'Accept reward and forget.', next:'accept_reward', effects:{wealth:2,reputation:-1} }, {text:'Confess to the rival', next:'confess', effects:{honor:1,reputation:-1} } ] },
+  warn: { id:'warn', title:'A Warning Given', text:(s)=>`The rival thanks you in secret and later aids you.`, choices:[ {text:'Build an alliance.', next:'alliance', effects:{loyalty:1} } ] },
+  blackmail: { id:'blackmail', title:'Dangerous Game', text:(s)=>`You demand coin. The Hand plots revenge.`, choices:[ {text:'Escape with the money', next:'escape_money', effects:{wealth:2,reputation:-2} } ] },
+
+  apologize: { id:'apologize', title:'Plea', text:(s)=>`The Hand accepts but watches you.`, choices:[ {text:'Prove your loyalty', next:'prove_loyalty', effects:{loyalty:1} } ] },
+  ride_out: { id:'ride_out', title:'Ride of Pride', text:(s)=>`You leave. A storm separates you from your men.`, choices:[ {text:'Press on alone', next:'alone', effects:{reckless:1} } ] },
+
+  sell: { id:'sell', title:'Coin Over Cause', text:(s)=>`Wealth comes, but so do enemies.`, choices:[ {text:'Lay low', next:'lay_low', effects:{wealth:1} } ] },
+  reveal: { id:'reveal', title:'Exposed', text:(s)=>`Revealing causes chaos. You are praised by some and hunted by others.`, choices:[ {text:'Lead the charge', next:'lead_charge', effects:{reputation:2} } ] },
+  burn: { id:'burn', title:'A Quiet Choice', text:(s)=>`You burn the letter and sleep uneasy.`, choices:[ {text:'Return home', next:'after_burn', effects:{honor:1} } ] },
+
+  // outcomes (leaf scenes)
+  after_promotion: { id:'after_promotion', title:'Rising Star', text:(s)=>`Your house recognizes your value. You become a trusted commander. Ending: Prosperity.`, choices:[] , ending: 'prosperity' },
+  ambition: { id:'ambition', title:'Ambition', text:(s)=>`Your ambition grows. Whether it saves or destroys you depends on later choices. Ending:'ambition'`, choices:[], ending:'ambition' },
+  investigate: { id:'investigate', title:'Midnight Secrets', text:(s)=>`At night you uncover a plot against the lord. You act and become a hero. Ending: 'hero'`, choices:[], ending:'hero' },
+  after_hero: { id:'after_hero', title:'Local Hero', text:(s)=>`You are celebrated locally. Ending: 'local_hero'`, choices:[], ending:'local_hero' },
+  exile: { id:'exile', title:'Outcast', text:(s)=>`Now hunted, you flee across the sea. Ending: 'exile'`, choices:[], ending:'exile' },
+  accept_reward: { id:'accept_reward', title:'Corrupt', text:(s)=>`You accepted ill-gotten gains. The memory of betrayal eats at you. Ending: 'corrupt'`, choices:[], ending:'corrupt' },
+  confess: { id:'confess', title:'Confession', text:(s)=>`You confess and face punishment, but your honor is intact. Ending: 'honor'`, choices:[], ending:'honor' },
+  alliance: { id:'alliance', title:'Allied', text:(s)=>`Your alliance proves useful; you rise in influence. Ending: 'allied'`, choices:[], ending:'allied' },
+  escape_money: { id:'escape_money', title:'On the Run', text:(s)=>`The Hand sends assassins. You barely survive but are forever hunted. Ending: 'hunted'`, choices:[], ending:'hunted' },
+  prove_loyalty: { id:'prove_loyalty', title:'Trusted', text:(s)=>`You are trusted and gain a quiet but powerful place. Ending: 'trusted'`, choices:[], ending:'trusted' },
+  alone: { id:'alone', title:'Alone', text:(s)=>`Alone in the storm you find a strange ruin and disappear from history. Ending: 'mystery'`, choices:[], ending:'mystery' },
+  lay_low: { id:'lay_low', title:'Quiet Riches', text:(s)=>`Money secures your comfort but not your peace. Ending: 'wealth'`, choices:[], ending:'wealth' },
+  lead_charge: { id:'lead_charge', title:'Chaos', text:(s)=>`You led an uprising. The realm shifts and your name is remembered. Ending: 'revolution'`, choices:[], ending:'revolution' },
+  after_burn: { id:'after_burn', title:'A Quiet Life', text:(s)=>`You live quietly, but the knowledge of what could have been lingers. Ending: 'quiet'`, choices:[], ending:'quiet' }
+};
+
+// Game state
+let state = {
+  player: null, // character object
+  vars: { reputation:0, loyalty:0, cunning:0, honor:0, wealth:0, curiosity:0, reckless:0 },
+  sceneId: null,
+  log: []
+};
+
+// DOM refs
+const charList = document.getElementById('charList');
+const startBtn = document.getElementById('startBtn');
+const saveBtn = document.getElementById('saveBtn');
+const loadBtn = document.getElementById('loadBtn');
+const resetBtn = document.getElementById('resetBtn');
+const startPanel = document.getElementById('intro');
+const gamePanel = document.getElementById('game');
+const sceneTitle = document.getElementById('sceneTitle');
+const sceneText = document.getElementById('sceneText');
+const choicesEl = document.getElementById('choices');
+const statusBar = document.getElementById('statusBar');
+const logEl = document.getElementById('log');
+const backBtn = document.getElementById('backBtn');
+const restartBtn = document.getElementById('restartBtn');
+const saveNameEl = document.getElementById('saveName');
+
+// Helpers
+function clamp(v,min,max){return Math.max(min,Math.min(max,v));}
+function appendLog(txt){
+  const t = document.createElement('div');
+  t.textContent = `[${new Date().toLocaleTimeString()}] ${txt}`;
+  logEl.appendChild(t);
+  logEl.scrollTop = logEl.scrollHeight;
+  state.log.push(`${new Date().toISOString()} ${txt}`);
+  if(state.log.length>200) state.log.shift();
+}
+
+// Render character list
+let selectedCharId = null;
+function renderChars(){
+  charList.innerHTML='';
+  CHARACTERS.forEach(c=>{
+    const el = document.createElement('div'); el.className='char'; el.tabIndex=0; el.dataset.id=c.id;
+    el.addEventListener('click',()=>selectChar(c.id));
+    el.addEventListener('keydown',(e)=>{ if(e.key==='Enter' || e.key===' ') selectChar(c.id); });
+    const sig = document.createElement('div'); sig.className='sigil'; sig.textContent = c.sigil;
+    const meta = document.createElement('div'); meta.className='meta';
+    const name = document.createElement('div'); name.textContent = c.name;
+    const role = document.createElement('div'); role.className='small'; role.textContent = c.role + " — " + c.intro;
+    meta.appendChild(name); meta.appendChild(role);
+    el.appendChild(sig); el.appendChild(meta);
+    charList.appendChild(el);
+  });
+}
+function selectChar(id){
+  selectedCharId = id;
+  [...charList.children].forEach(ch=> ch.classList.toggle('selected', ch.dataset.id===id));
+  startBtn.disabled = !selectedCharId;
+}
+
+// Start game
+startBtn.addEventListener('click', ()=>{
+  if(!selectedCharId) return;
+  const char = CHARACTERS.find(c=>c.id===selectedCharId);
+  state.player = JSON.parse(JSON.stringify(char));
+  // reset vars and scene
+  state.vars = { reputation:0, loyalty:0, cunning:0, honor:0, wealth:0, curiosity:0, reckless:0 };
+  state.sceneId = 'start';
+  state.log = [];
+  saveNameEl.textContent = 'Unsaved';
+  startPanel.style.display='none';
+  gamePanel.style.display='block';
+  renderScene(state.sceneId);
+  appendLog(`You begin as ${state.player.name}.`);
+});
+
+// Render scene
+function renderScene(id){
+  const scene = SCENES[id];
+  if(!scene) { console.error('Missing scene', id); return; }
+  sceneTitle.textContent = scene.title || '';
+  sceneText.innerHTML = typeof scene.text === 'function' ? scene.text(state) : scene.text;
+  choicesEl.innerHTML = '';
+  if(scene.choices && scene.choices.length){
+    scene.choices.forEach((ch, idx)=>{
+      const btn = document.createElement('button');
+      btn.className='choice';
+      btn.textContent = ch.text;
+      btn.addEventListener('click', ()=> chooseOption(ch));
+      choicesEl.appendChild(btn);
+    });
+  } else {
+    // leaf - show ending and simple restart button
+    const endNote = document.createElement('div'); endNote.className='small'; endNote.style.marginTop='8px';
+    const endingKey = scene.ending || 'unknown';
+    endNote.textContent = `--- Ending: ${endingKey} ---`;
+    choicesEl.appendChild(endNote);
+  }
+  renderStatus();
+}
+
+// Apply effects and move to next scene
+function chooseOption(choice){
+  // apply effects
+  if(choice.effects){
+    for(const k in choice.effects){
+      if(state.vars.hasOwnProperty(k)) state.vars[k] += choice.effects[k];
+      else state.vars[k] = choice.effects[k];
+      appendLog(`${k} ${choice.effects[k] >=0 ? '+' : ''}${choice.effects[k]}`);
+    }
+  }
+  // log the choice
+  appendLog(`You chose: "${choice.text}"`);
+  // next scene logic: some transitions may depend on vars or random
+  let nextId = choice.next;
+  // Example conditional routing to show branching depth
+  if(nextId === 'lead_charge'){
+    // require reputation high or else different outcome
+    if(state.vars.reputation >= 2){ nextId = 'lead_charge'; }
+    else { nextId = 'after_burn'; appendLog('Your reputation was too low to lead effectively.'); }
+  }
+  // simple random twist
+  if(nextId === 'escape_money' && Math.random() < 0.25){ nextId = 'hunted_override'; state.vars.reputation -=1; appendLog('An ambush forced you into a darker end.'); }
+  // move to chosen scene
+  state.sceneId = nextId;
+  // maybe update player name to reflect choices (small flavor)
+  if(state.vars.reputation >=3) state.player.name = state.player.name.split(' ')[0] + ' the Renowned';
+  renderScene(state.sceneId);
+  // auto-save small snapshot
+  localStorage.setItem('got_quicksave', JSON.stringify({player:state.player,vars:state.vars,sceneId:state.sceneId,log:state.log}));
+  saveNameEl.textContent = 'Quicksave';
+}
+
+// Render status bar
+function renderStatus(){
+  statusBar.innerHTML='';
+  const p = document.createElement('div'); p.className='pill'; p.textContent = `Character: ${state.player.name}`;
+  statusBar.appendChild(p);
+  for(const k in state.vars){
+    const pill = document.createElement('div'); pill.className='pill'; pill.textContent = `${k}: ${state.vars[k]}`;
+    statusBar.appendChild(pill);
+  }
+}
+
+// Save/load/reset
+saveBtn.addEventListener('click', ()=>{
+  if(!state.player){ alert('No game to save. Start a story first.'); return; }
+  const slot = prompt('Enter a save name (short):','slot1');
+  if(!slot) return;
+  const payload = {player:state.player,vars:state.vars,sceneId:state.sceneId,log:state.log,created: new Date().toISOString()};
+  localStorage.setItem('got_save_' + slot, JSON.stringify(payload));
+  saveNameEl.textContent = slot;
+  appendLog(`Saved to slot "${slot}"`);
+});
+
+loadBtn.addEventListener('click', ()=>{
+  const slot = prompt('Enter save name to load: (e.g. slot1)','slot1');
+  if(!slot) return;
+  const data = localStorage.getItem('got_save_' + slot);
+  if(!data){ alert('No save found for that name.'); return; }
+  try{
+    const payload = JSON.parse(data);
+    state.player = payload.player;
+    state.vars = payload.vars;
+    state.sceneId = payload.sceneId;
+    state.log = payload.log || [];
+    startPanel.style.display='none';
+    gamePanel.style.display='block';
+    renderScene(state.sceneId);
+    saveNameEl.textContent = slot;
+    appendLog(`Loaded slot "${slot}"`);
+  } catch(e){ alert('Failed to load save.'); console.error(e); }
+});
+
+resetBtn.addEventListener('click', ()=>{
+  if(!confirm('Reset all saved slots? This will remove saved games from this browser.')) return;
+  Object.keys(localStorage).forEach(k=>{ if(k.startsWith('got_save_') || k === 'got_quicksave') localStorage.removeItem(k); });
+  saveNameEl.textContent = 'No save';
+  appendLog('All saves reset.');
+});
+
+backBtn.addEventListener('click', ()=>{
+  if(!confirm('Return to menu? Unsaved progress will be lost.')) return;
+  state.player = null; state.sceneId = null; state.vars = {};
+  startPanel.style.display='block'; gamePanel.style.display='none';
+});
+
+restartBtn.addEventListener('click', ()=>{
+  if(!state.player) return;
+  if(!confirm('Restart story from the beginning?')) return;
+  state.vars = { reputation:0, loyalty:0, cunning:0, honor:0, wealth:0, curiosity:0, reckless:0 };
+  state.sceneId = 'start'; state.log = [];
+  renderScene(state.sceneId);
+  appendLog('Story restarted.');
+});
+
+// Load quicksave at startup if present
+(function(){
+  renderChars();
+  const quick = localStorage.getItem('got_quicksave');
+  if(quick){
+    saveNameEl.textContent = 'Quicksave';
+  } else {
+    saveNameEl.textContent = 'No save';
+  }
+})();
+
+// Accessibility small nicety
+document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && gamePanel.style.display==='block'){ backBtn.click(); } });
+
+</script>
+</body>
+</html>
